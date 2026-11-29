@@ -9,7 +9,8 @@
   };
   const requested=new URLSearchParams(location.search).get('lang');
   if(config.locales.includes(requested)) {
-    const next=new URL(`${config.prefix}${requested==='uk'?'':`${requested}/`}${config.page}.html`,location.href);
+    const next=new URL(config.localeUrls?.[requested]||`${config.prefix}${requested==='uk'?'':`${requested}/`}${config.page}.html`,location.href);
+    if(location.protocol==='file:'&&next.pathname.endsWith('/'))next.pathname+='index.html';
     const params=new URLSearchParams(location.search);params.delete('lang');next.search=params;next.hash=location.hash;
     if(next.pathname!==location.pathname || location.search.includes('lang=')) location.replace(next.href);
   }

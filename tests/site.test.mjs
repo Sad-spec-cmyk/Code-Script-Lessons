@@ -8,8 +8,8 @@ import {curriculum} from '../tools/curriculum.mjs';
 const root=path.resolve('dist');
 const file=(page,lang)=>`${lang==='uk'?'':lang+'/'}${page}.html`;
 const read=(name)=>fs.readFile(path.join(root,name),'utf8');
-async function runtime(page,lang,{seed={},blocked=false,suffix=''}={}) {
-  const name=file(page,lang);
+async function runtime(page,lang,{seed={},blocked=false,suffix='',lesson}={}) {
+  const name=lesson?`${lang==='uk'?'':lang+'/'}lessons/${page}/${lesson}.html`:file(page,lang);
   const errors=[];
   const vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e.message));
   const dom=new JSDOM(await read(name),{url:'https://code-lessons.netlify.app/'+name+suffix,runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:vc});
@@ -53,9 +53,8 @@ test('all 100 static pages have indexable content, correct locale URLs and intac
         for(const lesson of curriculum[page]) {
           const article=doc.getElementById(`${lesson.level}-${lesson.id}`);
           assert.ok(article,`${name}: missing ${lesson.id}`);
-          assert.equal(article.querySelectorAll('.acceptance-criteria li').length,3);
-          assert.equal(article.querySelector('pre code').textContent,lesson.code);
-          assert.ok(article.textContent.length>(lang==='ja'?500:1000),`${name}: empty curriculum`);
+          assert.ok(article.querySelector(`a[href="lessons/${page}/${lesson.id}.html"]`));
+          assert.ok(article.textContent.length>(lang==='ja'?100:200),`${name}: empty lesson summary`);
         }
       }
       assert.equal(doc.querySelectorAll('#world-language option').length,249,name);
@@ -80,8 +79,8 @@ test('all 100 static pages have indexable content, correct locale URLs and intac
     original.window.close();
   }
   const sitemap=new JSDOM(await read('sitemap.xml'),{contentType:'application/xml'});
-  assert.equal(sitemap.window.document.querySelectorAll('url').length,100);
-  for(const loc of sitemap.window.document.querySelectorAll('loc'))assert.ok(urls.has(loc.textContent));
+  assert.equal(sitemap.window.document.querySelectorAll('url').length,290);
+  for(const loc of sitemap.window.document.querySelectorAll('loc'))assert.ok(urls.has(loc.textContent)||loc.textContent.includes('/lessons/'));
   sitemap.window.close();
 });
 
@@ -213,8 +212,8 @@ test('homepage level selection filters global search and preserves direct topic 
   win.eval(await read('assets/search-en.js'));
   const input=doc.querySelector('#global-search');input.value='python';input.dispatchEvent(new win.Event('input'));
   await new Promise(resolve=>setTimeout(resolve,180));
-  assert.ok([...doc.querySelectorAll('#global-results a')].some(link=>/python\.html\?level=professional#professional-bounded-futures$/.test(link.href)));
-  assert.ok([...doc.querySelectorAll('#global-results a')].every(link=>new URL(link.href).searchParams.get('level')==='professional'));
+  assert.ok([...doc.querySelectorAll('#global-results a')].some(link=>/lessons\/python\/bounded-futures\.html$/.test(link.href)));
+  assert.ok([...doc.querySelectorAll('#global-results a')].every(link=>link.textContent.endsWith('Professional')));
   assert.ok([...doc.querySelectorAll('.language-card a')].every(link=>new URL(link.href).searchParams.get('level')==='professional'));
   doc.querySelector('[data-select-level="beginner"]').click();
   await new Promise(resolve=>setTimeout(resolve,20));
@@ -222,4 +221,19 @@ test('homepage level selection filters global search and preserves direct topic 
   assert.ok(doc.querySelectorAll('#global-results a').length>1);
   assert.ok([...doc.querySelectorAll('#global-results a')].every(link=>link.href.includes('level=beginner')));
   dom.window.close();
+});
+
+test('dedicated lessons initialize in every locale with working navigation, progress and code',async()=>{
+  for(const lang of locales)for(const page of ['python','dart','html']) {
+    const lesson=curriculum[page][1];
+    const dom=await runtime(page,lang,{lesson:lesson.id});const doc=dom.window.document;
+    assert.equal(doc.querySelector('main pre code').textContent,lesson.code);
+    assert.equal(doc.querySelectorAll('.language-picker > a').length,5);
+    for(const link of doc.querySelectorAll('.language-picker > a'))assert.ok(link.href.endsWith(`/lessons/${page}/${lesson.id}.html`));
+    const button=doc.querySelector('.section-header');button.click();assert.equal(button.getAttribute('aria-expanded'),'false');button.click();
+    const mark=doc.querySelector('[data-complete]');mark.click();assert.equal(mark.getAttribute('aria-pressed'),'true');
+    assert.ok(doc.querySelector('.sidebar'),`${lang}/${page}: layout lost`);
+    assert.ok(doc.querySelector('main a[href*="#practice"]'));
+    dom.window.close();
+  }
 });

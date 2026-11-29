@@ -6,10 +6,14 @@ import { locales, names, guides, ui } from './ui.mjs';
 import {curriculum} from './curriculum.mjs';
 import {levelUi,localizedLessons} from './levels.mjs';
 import {renderLevels} from './render-levels.mjs';
+import {applySeo,guideMetadata,route,fileRoute,relativeUrl,seoUi} from './seo.mjs';
+import {makeLessonPage,summarizeModules} from './lesson-pages.mjs';
+import {optimizeImages,applyImages} from './images.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist');
 const origin = (process.env.SITE_URL || 'https://code-lessons.netlify.app').replace(/\/$/, '');
+const indexable=!['deploy-preview','branch-deploy','dev'].includes(process.env.CONTEXT);
 if (!/^https:\/\/[^/]+$/.test(origin)) throw new Error('SITE_URL must be an HTTPS origin without a path.');
 await fs.mkdir(path.join(out, 'assets'), {recursive:true});
 const read = name => fs.readFile(path.join(root, name), 'utf8');
@@ -25,8 +29,7 @@ const practiceSource = await read('practice.js');
 const normalize = value => value.replace(/\s+/g, ' ').trim();
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const json = value => JSON.stringify(value).replace(/</g, '\\u003c');
-const route = (page, lang) => `${lang === 'uk' ? '/' : `/${lang}/`}${page === 'index' ? '' : `${page}.html`}`;
-const fileRoute = (page, lang) => `${lang === 'uk' ? '' : `${lang}/`}${page}.html`;
+const optimizedImages=await optimizeImages(root,out);
 const sources = {
   html:'https://developer.mozilla.org/en-US/docs/Web/HTML', css:'https://developer.mozilla.org/en-US/docs/Web/CSS',
   javascript:'https://developer.mozilla.org/en-US/docs/Web/JavaScript', python:'https://docs.python.org/3/tutorial/',
@@ -40,7 +43,7 @@ const sources = {
 const allUrls = [];
 const searchIndexes = Object.fromEntries(locales.map(l => [l, []]));
 const missing = Object.fromEntries(locales.filter(l => l !== 'uk').map(l => [l, new Set()]));
-const metrics = {pages:0, languages:Object.keys(languageList).length, searchEntries:0, addedModules:Object.values(curriculum).flat().length, learningLevels:3, originalCssPreserved:true};
+const metrics = {pages:0,lessonPages:0,languages:Object.keys(languageList).length, searchEntries:0, addedModules:Object.values(curriculum).flat().length, learningLevels:3, originalCssPreserved:true,indexable};
 
 function append(parent, tag, attrs = {}, content) {
   const el = parent.ownerDocument.createElement(tag);
@@ -53,6 +56,7 @@ for (const page of ['index', ...Object.keys(guides)]) {
   const source = await read(`${page}.html`);
   for (const lang of locales) {
     const copy = {...ui[lang],...levelUi[lang]};
+    const metadata=guideMetadata(page,lang,copy);
     const lessons=localizedLessons(page,lang,curriculum,curriculumTranslations);
     const prefix = lang === 'uk' ? '' : '../';
     const vc = new VirtualConsole();
@@ -72,6 +76,7 @@ for (const page of ['index', ...Object.keys(guides)]) {
       // their source locale is fixed; the small per-page dictionary localizes new nodes.
       const runtimeSource=script.textContent.replace(/^(\s*)addLanguagePicker\(\);/gm,'$1// The shared language picker is emitted by the build.');
       script.textContent = `(()=>{const localStorage = {getItem(k){return k==='siteLanguage'?'uk':k==='siteLanguageChoiceVersion'?'2':window.LessonStorage.getItem(k)},setItem(k,v){if(!k.startsWith('siteLanguage'))window.LessonStorage.setItem(k,v)}};\n${runtimeSource}\n})()`;
+      script.dataset.runtime='true';
     }
     dom.reconfigure({url:`${origin}/${page}.html?lang=${lang}`});
     window.I18N_AUTO_TRANSLATIONS = auto;
@@ -116,6 +121,8 @@ for (const page of ['index', ...Object.keys(guides)]) {
       append(doc.head,'style',{},`.support-inner .support-heading {${supportCss}}`);
     }
     const main=doc.querySelector('main');
+    // JSON's original menu points to an absent #topics section.
+    if(page==='json')doc.querySelectorAll('a[href="#topics"]').forEach(link=>link.setAttribute('href','#syntax'));
     if (!main.id) main.id='main-content';
     main.setAttribute('tabindex','-1');
     const skip=doc.createElement('a'); skip.className='skip-link'; skip.href=`#${main.id}`; skip.textContent=copy.skip; doc.body.prepend(skip);
@@ -169,7 +176,8 @@ for (const page of ['index', ...Object.keys(guides)]) {
       for(const el of doc.querySelectorAll('main article')) {
         const title=normalize(el.querySelector('h3,h4')?.textContent || '');
         if(!title) continue;
-        searchIndexes[lang].push({page,guide:guides[page],title,hash:el.id,level:el.closest('[data-level]')?.dataset.level||'beginner',text:normalize(el.textContent.replace(copy.mark,'')).slice(0,1800)});
+        const module=lessons.find(lesson=>el.id===`${lesson.level}-${lesson.id}`);
+        searchIndexes[lang].push({page,guide:guides[page],title,hash:el.id,level:el.closest('[data-level]')?.dataset.level||'beginner',...(module?{url:`lessons/${page}/${module.id}.html`}:{}),text:normalize(el.textContent.replace(copy.mark,'')).slice(0,1800)});
       }
       const input=doc.querySelector('#searchInput'); if(input) input.setAttribute('aria-describedby','searchCount');
       doc.querySelector('#searchCount')?.setAttribute('role','status');
@@ -181,30 +189,37 @@ for (const page of ['index', ...Object.keys(guides)]) {
       if(/\.html/.test(raw)) link.setAttribute('href', raw.replace(/\?lang=[^#]*/,''));
     }
     doc.querySelectorAll('[src^="icon/"],link[href^="icon/"]').forEach(el=>{const attr=el.hasAttribute('src')?'src':'href';el.setAttribute(attr,prefix+el.getAttribute(attr));});
-    const url=origin+route(page,lang);
-    const title=page==='index'?copy.homeTitle:`${guides[page]} — ${copy.guide} | Programming Lessons`;
-    const description=page==='index'?copy.description:copy.guideDescription.replace('{name}',guides[page]);
-    doc.title=title;
-    doc.querySelectorAll('meta[name="description"],meta[name="keywords"],link[rel="canonical"],link[hreflang],script[type="application/ld+json"]').forEach(el=>el.remove());
-    append(doc.head,'meta',{name:'description',content:description});
-    append(doc.head,'meta',{name:'robots',content:'index, follow, max-image-preview:large'});
-    append(doc.head,'link',{rel:'canonical',href:url});
-    for(const locale of locales) append(doc.head,'link',{rel:'alternate',hreflang:locale,href:origin+route(page,locale)});
-    append(doc.head,'link',{rel:'alternate',hreflang:'x-default',href:origin+route(page,'en')});
-    for(const [property,content] of Object.entries({'og:type':'website','og:site_name':'Programming Lessons','og:title':title,'og:description':description,'og:url':url,'og:locale':({uk:'uk_UA',en:'en_US',ru:'ru_RU',id:'id_ID',ja:'ja_JP'})[lang],'og:image':`${origin}/icon/index.png`,'og:image:alt':'Programming Lessons'})) append(doc.head,'meta',{property,content});
-    for(const [name,content] of Object.entries({'twitter:card':'summary','twitter:title':title,'twitter:description':description,'twitter:image':`${origin}/icon/index.png`})) append(doc.head,'meta',{name,content});
-    const schema={'@context':'https://schema.org','@graph':[
-      {'@type':'WebSite','@id':`${origin}/#website`,url:origin+'/',name:'Programming Lessons',inLanguage:locales},
-      {'@type':page==='index'?'CollectionPage':'LearningResource','@id':url+'#page',url,name:title,description,inLanguage:lang,isAccessibleForFree:true,isPartOf:{'@id':`${origin}/#website`},...(page==='index'?{}:{learningResourceType:'Tutorial',educationalLevel:['Beginner','Intermediate','Advanced'],about:guides[page]})}
-    ]};
-    if(page!=='index') schema['@graph'].push({'@type':'BreadcrumbList',itemListElement:[{'@type':'ListItem',position:1,name:copy.home,item:origin+route('index',lang)},{'@type':'ListItem',position:2,name:guides[page],item:url}]});
-    append(doc.head,'script',{type:'application/ld+json'},json(schema));
+    applyImages(doc,prefix,optimizedImages);
+    if(page!=='index') {
+      doc.querySelector('.hero h1').textContent=metadata.title;
+      doc.querySelector('.hero p').textContent=metadata.description;
+      const breadcrumb=doc.createElement('nav');breadcrumb.className='learning-row';breadcrumb.setAttribute('aria-label',seoUi[lang].breadcrumb);
+      append(breadcrumb,'a',{href:'./'},seoUi[lang].home);append(breadcrumb,'span',{'aria-hidden':'true'},'›');append(breadcrumb,'span',{'aria-current':'page'},guides[page]);
+      doc.querySelector('.hero').prepend(breadcrumb);
+    }
+    const url=applySeo(doc,{origin,page,lang,...metadata,lessons,indexable});
     append(doc.head,'link',{rel:'stylesheet',href:`${prefix}assets/enhancements.css`});
-    const config={page,lang,prefix,origin,locales,ui:copy,dictionary:pageDictionary,languages:Object.keys(languageList),curriculum:lessons};
+    const localeUrls=Object.fromEntries(locales.map(locale=>[locale,relativeUrl(fileRoute(page,lang),fileRoute(page,locale))]));
+    const config={page,lang,prefix,origin,locales,localeUrls,ui:copy,dictionary:pageDictionary,languages:Object.keys(languageList),curriculum:lessons};
+    for(const lesson of lessons) {
+      const built=makeLessonPage(doc,{page,lang,origin,copy,lesson,lessons,config,indexable});
+      await fs.mkdir(path.dirname(path.join(out,built.file)),{recursive:true});await write(built.file,built.html);
+      allUrls.push({page,lang,lesson:lesson.id,url:built.url});metrics.pages++;metrics.lessonPages++;
+    }
+    summarizeModules(doc,{page,lang,lessons,copy});
+    for(const link of doc.querySelectorAll('a[href]')) {
+      const raw=link.getAttribute('href');
+      if(!/^(https?:|mailto:|#)/.test(raw))link.setAttribute('href',raw.replace(/(^|\/)index\.html(?=[?#]|$)/,'$1')||'./');
+    }
     // Load guarded storage before the original inline event handlers.
     const configScript=doc.createElement('script'); configScript.textContent=`window.SiteConfig=${json(config)};`;
-    const boot=doc.createElement('script');boot.src=`${prefix}assets/boot.js`;
-    doc.querySelector('meta[charset]').after(configScript,boot);
+    const runtimes=[...doc.querySelectorAll('script[data-runtime]')];
+    const runtimeSource=runtimes.map(script=>script.textContent).join('\n');
+    await write(`assets/runtime-${page}.js`,runtimeSource);
+    const runtime=doc.createElement('script');runtime.src=`${prefix}assets/runtime-${page}.js`;runtime.defer=true;
+    const boot=doc.createElement('script');boot.src=`${prefix}assets/boot.js`;boot.defer=true;
+    if(runtimes.length){runtimes[0].before(configScript,boot,runtime);runtimes.forEach(script=>script.remove());}
+    else doc.body.append(configScript,boot);
     append(doc.body,'script',{src:`${prefix}assets/site.js`,defer:''});
     if(page!=='index') append(doc.body,'script',{src:`${prefix}assets/practice.js`,defer:''});
     if(lang!=='uk') await fs.mkdir(path.join(out,lang),{recursive:true});
@@ -224,17 +239,21 @@ for(const lang of locales) {
 for(const file of ['enhancements.css','boot.js','site.js','practice.js']) await write(`assets/${file}`,await read(file));
 await fs.cp(path.join(root,'icon'),path.join(out,'icon'),{recursive:true});
 await write('googlec7793e5e023147f2.html',await read('googlec7793e5e023147f2.html'));
-await write('robots.txt',`User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`);
-await write('sitemap.xml',`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${allUrls.map(({page,url})=>`  <url><loc>${url}</loc>${[...locales,'x-default'].map(locale=>`<xhtml:link rel="alternate" hreflang="${locale}" href="${origin+route(page,locale==='x-default'?'en':locale)}"/>`).join('')}</url>`).join('\n')}\n</urlset>\n`);
+await write('robots.txt',`User-agent: *\nAllow: /\n\n${indexable?`Sitemap: ${origin}/sitemap.xml\n`:''}`);
+await write('sitemap.xml',`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${(indexable?allUrls:[]).map(({page,url,lesson})=>`  <url><loc>${url}</loc>${[...locales,'x-default'].map(locale=>`<xhtml:link rel="alternate" hreflang="${locale}" href="${origin+route(page,locale==='x-default'?'en':locale,lesson)}"/>`).join('')}</url>`).join('\n')}\n</urlset>\n`);
 const redirects=[];
-for(const {page,lang} of allUrls) {
+for(const {page,lang} of allUrls.filter(item=>!item.lesson)) {
   const from=page==='index'?'/':`/${page}.html`;
   redirects.push(`${from} lang=${lang} ${route(page,lang)}? 301!`);
   if(page==='index') redirects.push(`/index.html lang=${lang} ${route(page,lang)}? 301!`);
 }
+for(const lang of locales)redirects.push(`${lang==='uk'?'':`/${lang}`}/index.html ${route('index',lang)} 301!`);
 await write('_redirects',redirects.join('\n')+'\n');
+await write('_headers',`/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n${indexable?'':'  X-Robots-Tag: noindex, follow\n'}/assets/*\n  Cache-Control: public, max-age=0, must-revalidate\n/icon/*\n  Cache-Control: public, max-age=86400, must-revalidate\n`);
 await write('404.html',`<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>404 — Programming Lessons</title><style>body{font:16px/1.6 Arial,sans-serif;background:#f6f7f8;color:#1f2328;max-width:760px;margin:12vh auto;padding:24px}a{color:inherit}</style></head><body><h1>404 — ${ui.uk.notFound}</h1><p><a href="/">${ui.uk.returnHome}</a> · <a href="/en/">${ui.en.returnHome}</a></p></body></html>`);
 await fs.mkdir(path.join(root,'.qa'),{recursive:true});
 await fs.writeFile(path.join(root,'.qa','translation-gaps.json'),JSON.stringify(Object.fromEntries(Object.entries(missing).map(([l,set])=>[l,[...set]])),null,2));
 await fs.writeFile(path.join(root,'.qa','build-report.json'),JSON.stringify(metrics,null,2));
+await fs.writeFile(path.join(root,'.qa','image-report.json'),JSON.stringify(optimizedImages,null,2));
+await fs.writeFile(path.join(out,'build-manifest.json'),JSON.stringify({origin,indexable,pages:allUrls.map(({page,lang,lesson,url})=>({file:fileRoute(page,lang,lesson),page,lang,lesson,url}))},null,2));
 console.log(JSON.stringify({...metrics,untranslated:Object.fromEntries(Object.entries(missing).map(([l,set])=>[l,set.size]))},null,2));

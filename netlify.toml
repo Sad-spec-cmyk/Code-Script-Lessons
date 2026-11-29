@@ -1,7 +1,7 @@
 "$schema" = "https://open-api.netlify.com/netlify.schema.json"
 
 [build]
-  command = "npm run build"
+  command = "npm run build && npm run check:seo"
   publish = "dist"
 
 [build.environment]
@@ -10,14 +10,5 @@
 [build.processing.html]
   pretty_urls = false
 
-[[headers]]
-  for = "/*"
-  [headers.values]
-    X-Content-Type-Options = "nosniff"
-    Referrer-Policy = "strict-origin-when-cross-origin"
-
-[[headers]]
-  for = "/assets/*"
-  [headers.values]
-    Cache-Control = "public, max-age=3600, must-revalidate"
+# Header rules are generated in dist/_headers, including noindex for previews.
 

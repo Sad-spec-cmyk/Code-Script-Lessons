@@ -41,12 +41,21 @@
   document.querySelectorAll('a[href]').forEach(link=>{
     const href=link.getAttribute('href');
     if(!/^(https?:|mailto:|#)/.test(href)) link.setAttribute('href',href.replace(/\?lang=[^#]*/,''));
+    if(location.protocol==='file:' && /\/$/.test(href))link.setAttribute('href',href+'index.html');
   });
+  if(config.kind==='lesson') {
+    document.querySelectorAll('.section-header').forEach(button=>button.addEventListener('click',()=>{
+      const collapsed=button.closest('.section').classList.toggle('is-collapsed');button.setAttribute('aria-expanded',String(!collapsed));
+    }));
+    document.querySelector('.menu-toggle')?.addEventListener('click',event=>{
+      const open=document.querySelector('#topNav').classList.toggle('is-open');event.currentTarget.setAttribute('aria-expanded',String(open));
+    });
+  }
 
   const validLevels=['all','beginner','intermediate','professional'];
   const requestedLevel=new URLSearchParams(location.search).get('level');
   const savedLevel=storage.getItem('lessons:level:v1');
-  let activeLevel=validLevels.includes(requestedLevel)?requestedLevel:validLevels.includes(savedLevel)?savedLevel:'all';
+  let activeLevel=config.lessonLevel||(validLevels.includes(requestedLevel)?requestedLevel:validLevels.includes(savedLevel)?savedLevel:'all');
   if(validLevels.includes(requestedLevel))storage.setItem('lessons:level:v1',activeLevel);
   const levelSelect=document.querySelector('#learning-level');
   function syncLevelLinks() {
@@ -56,7 +65,7 @@
       if(raw.startsWith('#') || link.hasAttribute('data-select-level'))continue;
       let url;try{url=new URL(raw,location.href);}catch{continue;}
       if(url.origin!==location.origin || !url.pathname.endsWith('.html'))continue;
-      if(link.closest('#global-results'))continue;
+      if(link.closest('#global-results') || url.pathname.includes('/lessons/'))continue;
       if(activeLevel==='all')url.searchParams.delete('level');else url.searchParams.set('level',activeLevel);
       if(link.closest('.language-picker')) {
         url.hash=location.hash;
@@ -69,7 +78,7 @@
   }
   function setLevel(value,{preserveHash=false}={}) {
     if(!validLevels.includes(value))return;
-    activeLevel=value;levelSelect.value=value;storage.setItem('lessons:level:v1',value);
+    activeLevel=value;if(levelSelect)levelSelect.value=value;storage.setItem('lessons:level:v1',value);
     const url=new URL(location.href);
     if(value==='all')url.searchParams.delete('level');else url.searchParams.set('level',value);
     if(!preserveHash && value!=='all') {
@@ -82,8 +91,8 @@
     window.dispatchEvent(new CustomEvent('lessonlevelchange',{detail:value}));
   }
   window.LessonLevel={get:()=>activeLevel,set:setLevel};
-  levelSelect.value=activeLevel;syncLevelLinks();
-  levelSelect.addEventListener('change',()=>setLevel(levelSelect.value));
+  if(levelSelect)levelSelect.value=activeLevel;syncLevelLinks();
+  levelSelect?.addEventListener('change',()=>setLevel(levelSelect.value));
   document.querySelectorAll('[data-select-level]').forEach(link=>link.addEventListener('click',event=>{
     event.preventDefault();setLevel(link.dataset.selectLevel);
     const hash=new URL(link.href).hash;
@@ -93,7 +102,8 @@
   document.querySelector('#world-language')?.addEventListener('change',event=>{
     const target=event.target.value;
     if(config.locales.includes(target)) {
-      const next=new URL(`${prefix}${target==='uk'?'':target+'/'}${page}.html`,location.href);
+      const next=new URL(config.localeUrls?.[target]||`${prefix}${target==='uk'?'':target+'/'}${page}.html`,location.href);
+      if(location.protocol==='file:'&&next.pathname.endsWith('/'))next.pathname+='index.html';
       next.hash=location.hash;
       const q=new URLSearchParams(location.search).get('q');if(q)next.searchParams.set('q',q);
       if(activeLevel!=='all')next.searchParams.set('level',activeLevel);
@@ -165,7 +175,7 @@
     const applySearch=()=>{
       const query=normalize(localSearch.value).toLocaleLowerCase(lang);
       const words=query.split(' ').filter(Boolean);
-      const matches=el=>words.every(word=>normalize(el.textContent).toLocaleLowerCase(lang).includes(word));
+      const matches=el=>words.every(word=>normalize(`${el.textContent} ${el.dataset.search||''}`).toLocaleLowerCase(lang).includes(word));
       const matchesLevel=el=>activeLevel==='all' || el.closest('[data-level]')?.dataset.level===activeLevel;
       let count=0;
       cards.forEach(card=>{card.hidden=!matchesLevel(card)||(Boolean(query)&&!matches(card));if(!card.hidden)count++;});
@@ -211,7 +221,7 @@
           .sort((a,b)=>Number(b.title.toLocaleLowerCase(lang).includes(query))-Number(a.title.toLocaleLowerCase(lang).includes(query)));
         status.textContent=matches.length?`${ui.results}: ${matches.length}`:ui.noResults;
         for(const item of matches.slice(0,30)) {
-          const li=document.createElement('li');const link=document.createElement('a');link.href=localUrl(item.page,item.hash,item.level);link.textContent=`${item.guide}: ${item.title} · ${ui[item.level]}`;
+          const li=document.createElement('li');const link=document.createElement('a');link.href=item.url||localUrl(item.page,item.hash,item.level);link.textContent=`${item.guide}: ${item.title} · ${ui[item.level]}`;
           const text=document.createElement('p');text.textContent=item.text.slice(0,180)+(item.text.length>180?'…':'');li.append(link,text);results.append(li);
         }
       } catch {if(current===generation)status.textContent=ui.searchHelp;}
