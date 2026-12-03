@@ -960,10 +960,10 @@
   const pageTasks = tasks[page];
   if (!pageTasks || !pageTasks.length) return;
   const levelCopy = window.SiteConfig?.ui;
-  pageTasks.forEach(task => task.level = "beginner");
+  pageTasks.forEach((task,index) => {task.level = "beginner";task.id=`legacy-${index}`;});
   for (const lesson of window.SiteConfig?.curriculum || []) {
-    pageTasks.push({level:lesson.level,title:lesson.text.title,body:lesson.text.task,
-      hints:[lesson.text.hint],criteria:lesson.text.criteria,solution:lesson.code,reviewOnly:true});
+    pageTasks.push({id:lesson.id,level:lesson.level,title:lesson.text.title,body:lesson.text.task,
+      hints:[lesson.text.hint],criteria:lesson.text.criteria,checksToRun:lesson.notes.checks,solution:lesson.code,reviewOnly:true});
   }
 
   injectStyles();
@@ -978,6 +978,9 @@
   let practiceLevel = window.LessonLevel?.get() || "all";
   if (practiceLevel === "all") practiceLevel = pageTasks[taskIndex].level;
   if (pageTasks[taskIndex].level !== practiceLevel) taskIndex = pageTasks.findIndex(task => task.level === practiceLevel);
+  const requestedTask=new URLSearchParams(location.search).get('task');
+  const requestedIndex=pageTasks.findIndex(task=>task.id===requestedTask);
+  if(requestedIndex>=0){taskIndex=requestedIndex;practiceLevel=pageTasks[taskIndex].level;}
   const levelIndices = () => pageTasks.map((task,index) => task.level === practiceLevel ? index : -1).filter(index => index >= 0);
   let hintCount = 0;
   const labels = ui[lang] || ui.en;
@@ -1039,6 +1042,12 @@
   const criteriaTitle = document.createElement("h4"); criteriaTitle.textContent = levelCopy?.criteria || "Acceptance criteria";
   const criteriaList = document.createElement("ol");
   criteriaBox.append(criteriaTitle,criteriaList);body.after(criteriaBox);
+  const taskLabel=document.createElement('label');taskLabel.htmlFor='practice-task';taskLabel.textContent=labels.task;
+  const taskSelect=document.createElement('select');taskSelect.id='practice-task';taskSelect.className='learning-input';
+  const taskControls=document.createElement('div');taskControls.className='level-controls';taskControls.append(taskLabel,taskSelect);body.before(taskControls);
+  const fullLesson=document.createElement('a');fullLesson.className='practice-lesson-link';body.after(fullLesson);
+  const checksBox=document.createElement('div');checksBox.className='practice-review';criteriaBox.after(checksBox);
+  taskSelect.addEventListener('change',()=>{saveDraft();taskIndex=Number(taskSelect.value);renderTask();saveDraft();syncTaskUrl();});
   let practiceSelect;
   if (levelCopy && pageTasks.some(task => task.reviewOnly)) {
     const controls = document.createElement("div");controls.className = "level-controls";
@@ -1049,12 +1058,20 @@
     }
     controls.append(label,practiceSelect);intro.after(controls);
     practiceSelect.addEventListener("change",() => changePracticeLevel(practiceSelect.value));
-    window.addEventListener("lessonlevelchange",event => {if(event.detail !== "all") changePracticeLevel(event.detail);});
+    window.addEventListener("lessonlevelchange",event => {if(event.detail !== "all") changePracticeLevel(event.detail);syncTaskUrl();});
   }
   function changePracticeLevel(value) {
     if(value === practiceLevel)return;
     saveDraft();practiceLevel=value;
-    taskIndex=levelIndices()[0];renderTask();saveDraft();
+    taskIndex=levelIndices()[0];renderTask();saveDraft();syncTaskUrl();
+  }
+  function syncTaskUrl() {
+    const url=new URL(location.href);url.searchParams.set('task',pageTasks[taskIndex].id);
+    try {history.replaceState(null,'',url);} catch {}
+    for(const link of document.querySelectorAll('.language-picker > a')) {
+      const target=new URL(link.href,location.href);target.searchParams.set('task',pageTasks[taskIndex].id);
+      link.setAttribute('href',link.getAttribute('href').split(/[?#]/)[0]+target.search+target.hash);
+    }
   }
   function saveDraft() {
     draft.index = taskIndex;
@@ -1073,12 +1090,23 @@
     hintCount = 0;
     title.textContent = `${labels.task}: ${t(task.title)}`;
     body.textContent = t(task.body);
-    intro.textContent = task.reviewOnly ? levelCopy.reviewIntro : labels.intro + (levelCopy ? " " + levelCopy.checks : "");
+    intro.textContent = task.reviewOnly ? levelCopy.reviewIntro : levelCopy?.legacyReview || labels.intro;
+    taskSelect.replaceChildren();for(const index of levelIndices()){const option=document.createElement('option');option.value=String(index);option.textContent=t(pageTasks[index].title);taskSelect.append(option);}taskSelect.value=String(taskIndex);
+    fullLesson.hidden=!task.reviewOnly;fullLesson.textContent=levelCopy?.openLesson||'';fullLesson.href=`lessons/${page}/${task.id}.html`;
+    checksBox.replaceChildren();checksBox.hidden=!task.reviewOnly;
+    if(task.reviewOnly){
+      const heading=document.createElement('h4');heading.textContent=levelCopy.reviewChecks;
+      const help=document.createElement('p');help.textContent=levelCopy.checklistHelp;
+      const list=document.createElement('ol');list.className='lesson-checks';
+      for(const [index,text] of task.checksToRun.entries()) {const item=document.createElement('li');const label=document.createElement('label');const input=document.createElement('input');input.type='checkbox';input.dataset.reviewCheck=`${page}:${task.id}:${index}`;const span=document.createElement('span');span.textContent=text;label.append(input,span);item.append(label);list.append(item);}
+      const status=document.createElement('p');status.dataset.checkStatus='';status.setAttribute('role','status');
+      checksBox.append(heading,help,list,status);window.LessonChecks?.bind(checksBox);
+    }
     criteriaBox.hidden = !task.reviewOnly;criteriaList.replaceChildren();
     for (const criterion of task.criteria || []) {
       const item = document.createElement("li");item.textContent = criterion;criteriaList.append(item);
     }
-    section.querySelector("#practice-check").textContent = task.reviewOnly ? levelCopy.review : labels.check;
+    section.querySelector("#practice-check").textContent = levelCopy?.review || labels.check;
     section.querySelector("#practice-next").hidden = levelIndices().length < 2;
     hints.innerHTML = "";
     textarea.value = typeof draft.values[taskIndex] === "string" ? draft.values[taskIndex] : "";
@@ -1107,6 +1135,7 @@
       result.className = "practice-result";
       criteriaBox.focus();criteriaBox.scrollIntoView({block:"center"});return;
     }
+    if(levelCopy){result.textContent=levelCopy.legacyReview;result.className='practice-result';return;}
     const raw = textarea.value;
     if (!raw.trim()) {
       result.textContent = labels.empty;
@@ -1143,7 +1172,7 @@
     const indices = levelIndices();
     taskIndex = indices[(indices.indexOf(taskIndex) + 1) % indices.length];
     renderTask();
-    saveDraft();
+    saveDraft();syncTaskUrl();
   });
   solutionToggle.addEventListener("click", () => {
     const isOpen = solution.classList.toggle("is-open");

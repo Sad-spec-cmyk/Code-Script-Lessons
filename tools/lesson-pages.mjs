@@ -15,6 +15,13 @@ export function makeLessonPage(source,{page,lang,origin,copy,lesson,lessons,conf
   const home=relativeUrl(from,fileRoute('index',lang));
   const wording=seoUi[lang];
   const module=doc.getElementById(lesson.level).cloneNode(true);
+  module.querySelector('.section-header h2').textContent=copy.lessonContent;
+  module.querySelector('.curriculum-lesson > h3')?.remove();
+  for(const heading of module.querySelectorAll('.curriculum-lesson h4')) {
+    const replacement=doc.createElement('h3');
+    for(const attribute of heading.attributes)replacement.setAttribute(attribute.name,attribute.value);
+    replacement.classList.add('lesson-subheading');replacement.textContent=heading.textContent;heading.replaceWith(replacement);
+  }
   doc.querySelectorAll('script,.learning-tools').forEach(el=>el.remove());
   // Rebase existing resources before replacing the parent guide's content.
   for(const el of doc.querySelectorAll('[href],[src]')) {
@@ -36,14 +43,20 @@ export function makeLessonPage(source,{page,lang,origin,copy,lesson,lessons,conf
   append(breadcrumb,'span',{'aria-current':'page'},lesson.text.title);
   append(hero,'h1',{},`${guides[page]}: ${lesson.text.title}`);
   append(hero,'p',{},`${copy[lesson.level]} · ${lesson.text.prerequisites}`);
+  const ordered=[...lessons].sort((a,b)=>['beginner','intermediate','professional'].indexOf(a.level)-['beginner','intermediate','professional'].indexOf(b.level));
   const sidebar=doc.querySelector('.sidebar');
   if(sidebar){sidebar.replaceChildren();append(sidebar,'p',{class:'sidebar-title'},wording.related);append(sidebar,'a',{href:guide},`${guides[page]} — ${wording.guide}`);
-    for(const other of lessons)append(sidebar,'a',{href:relativeUrl(from,fileRoute(page,lang,other.id)),...(other.id===lesson.id?{'aria-current':'page'}:{})},other.text.title);
-    append(sidebar,'a',{href:`${guide}?level=${lesson.level}#practice`},wording.practice);
+    for(const other of ordered)append(sidebar,'a',{href:relativeUrl(from,fileRoute(page,lang,other.id)),...(other.id===lesson.id?{'aria-current':'page'}:{})},other.text.title);
+    append(sidebar,'a',{href:`${guide}?level=${lesson.level}&task=${lesson.id}#practice`},wording.practice);
   }
+  const position=ordered.findIndex(item=>item.id===lesson.id);
+  const pagination=append(module,'nav',{class:'lesson-pagination','aria-label':copy.route});
+  if(position>0)append(pagination,'a',{href:relativeUrl(from,fileRoute(page,lang,ordered[position-1].id)),rel:'prev'},`${copy.previous}: ${ordered[position-1].text.title}`);
+  if(position<ordered.length-1)append(pagination,'a',{href:relativeUrl(from,fileRoute(page,lang,ordered[position+1].id)),rel:'next'},`${copy.next}: ${ordered[position+1].text.title}`);
+  else append(pagination,'a',{href:guide},copy.finish);
   for(const link of doc.querySelectorAll('header a[href^="#"]'))link.setAttribute('href',guide+(link.hash==='#home'?'':link.hash));
   for(const link of module.querySelectorAll('[data-select-level]')) {
-    link.setAttribute('href',`${guide}?level=${lesson.level}#practice`);link.removeAttribute('data-select-level');
+    link.setAttribute('href',`${guide}?level=${lesson.level}&task=${lesson.id}#practice`);link.removeAttribute('data-select-level');
   }
   const localeUrls=Object.fromEntries(locales.map(locale=>[locale,relativeUrl(from,fileRoute(page,locale,lesson.id))]));
   for(const link of doc.querySelectorAll('.language-picker > a'))link.setAttribute('href',localeUrls[link.hreflang]);
@@ -55,6 +68,7 @@ export function makeLessonPage(source,{page,lang,origin,copy,lesson,lessons,conf
   append(doc.body,'script',{},`window.SiteConfig=${JSON.stringify(nextConfig).replace(/</g,'\\u003c')};`);
   append(doc.body,'script',{src:prefix+'assets/boot.js',defer:''});
   append(doc.body,'script',{src:prefix+'assets/site.js',defer:''});
+  append(doc.body,'script',{src:prefix+'assets/motion.js',defer:''});
   return {file:from,url,html:'<!DOCTYPE html>\n'+doc.documentElement.outerHTML};
 }
 
@@ -67,6 +81,6 @@ export function summarizeModules(doc,{page,lang,lessons,copy}) {
     append(article,'p',{},lesson.text.explanation);
     append(article,'p',{},`${copy.prerequisites}: ${lesson.text.prerequisites}`);
     append(append(article,'p'),'a',{class:'learning-button',href:`lessons/${page}/${lesson.id}.html`},`${seoUi[lang].read}: ${lesson.text.title}`);
-    append(append(article,'p'),'a',{href:`?level=${lesson.level}#practice`,'data-select-level':lesson.level},`${copy.practice}: ${copy[lesson.level]}`);
+    append(append(article,'p'),'a',{href:`?level=${lesson.level}&task=${lesson.id}#practice`},`${copy.practice}: ${copy[lesson.level]}`);
   }
 }

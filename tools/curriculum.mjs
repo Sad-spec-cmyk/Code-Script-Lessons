@@ -1,3 +1,4 @@
+import {foundations} from './foundations.mjs';
 // Reviewed source examples. Text is localized at build time; code is never translated.
 const lesson=(level,id,text,code,reference)=>({level,id,text,code,reference});
 export const curriculum={
@@ -656,7 +657,7 @@ ORDER BY account_id, paid_at, id;`, 'https://www.postgresql.org/docs/current/tut
 INSERT INTO inventory_demo VALUES (1, 1);
 
 -- Run the transaction in two sessions; do not rerun setup there.
-BEGIN;
+BEGIN ISOLATION LEVEL READ COMMITTED;
 SET LOCAL lock_timeout = '2s';
 UPDATE inventory_demo
 SET stock = stock - 1
@@ -800,7 +801,13 @@ function reserve(PDO $db, int $id, int $quantity): bool {
         $db->commit();
         return true;
     } catch (Throwable $error) {
-        if ($db->inTransaction()) $db->rollBack();
+        try {
+            if ($db->inTransaction()) $db->rollBack();
+        } catch (Throwable $rollbackError) {
+            throw new RuntimeException(
+                'Rollback failed: ' . $rollbackError->getMessage(), 0, $error
+            );
+        }
         throw $error;
     }
 }`, 'https://www.php.net/manual/en/pdo.transactions.php')
@@ -846,3 +853,5 @@ function reserve(PDO $db, int $id, int $quantity): bool {
 }`, 'https://learn.microsoft.com/en-us/powershell/scripting/learn/deep-dives/everything-about-shouldprocess')
   ]
 };
+// Preserve existing task indices and bookmarks when adding introductory lessons.
+for(const [page,foundation] of Object.entries(foundations))curriculum[page].push(foundation);

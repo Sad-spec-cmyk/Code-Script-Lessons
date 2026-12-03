@@ -9,6 +9,9 @@ import {renderLevels} from './render-levels.mjs';
 import {applySeo,guideMetadata,route,fileRoute,relativeUrl,seoUi} from './seo.mjs';
 import {makeLessonPage,summarizeModules} from './lesson-pages.mjs';
 import {optimizeImages,applyImages} from './images.mjs';
+import {teachingUi} from './teaching.mjs';
+import {englishTeachingOverrides} from './teaching-en.mjs';
+import {foundationEnglishOverrides} from './foundation-teaching-en.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist');
@@ -21,6 +24,8 @@ const write = (name, value) => fs.writeFile(path.join(out, name), value);
 const auto = JSON.parse(await read('i18n-auto-data.json'));
 const languageList = JSON.parse(await read('translation-languages.json'));
 const curriculumTranslations=JSON.parse(await read('curriculum-translations.json'));
+const teachingTranslations=JSON.parse(await read('teaching-translations.json'));
+Object.assign(teachingTranslations.en,englishTeachingOverrides,foundationEnglishOverrides);
 const curriculumOverrides=JSON.parse(await read('curriculum-overrides.json'));
 for(const [lang,values] of Object.entries(curriculumOverrides))Object.assign(curriculumTranslations[lang],values);
 const patches = await read('translation-overrides.json').then(JSON.parse).catch(() => ({}));
@@ -55,9 +60,9 @@ function append(parent, tag, attrs = {}, content) {
 for (const page of ['index', ...Object.keys(guides)]) {
   const source = await read(`${page}.html`);
   for (const lang of locales) {
-    const copy = {...ui[lang],...levelUi[lang]};
+    const copy = {...ui[lang],...levelUi[lang],...teachingUi[lang]};
     const metadata=guideMetadata(page,lang,copy);
-    const lessons=localizedLessons(page,lang,curriculum,curriculumTranslations);
+    const lessons=localizedLessons(page,lang,curriculum,curriculumTranslations,teachingTranslations);
     const prefix = lang === 'uk' ? '' : '../';
     const vc = new VirtualConsole();
     const dom = new JSDOM(source, {url:`${origin}/${page}.html?lang=uk`, runScripts:'outside-only', pretendToBeVisual:true, virtualConsole:vc});
@@ -199,6 +204,7 @@ for (const page of ['index', ...Object.keys(guides)]) {
     }
     const url=applySeo(doc,{origin,page,lang,...metadata,lessons,indexable});
     append(doc.head,'link',{rel:'stylesheet',href:`${prefix}assets/enhancements.css`});
+    append(doc.head,'link',{rel:'stylesheet',href:`${prefix}assets/motion.css`});
     const localeUrls=Object.fromEntries(locales.map(locale=>[locale,relativeUrl(fileRoute(page,lang),fileRoute(page,locale))]));
     const config={page,lang,prefix,origin,locales,localeUrls,ui:copy,dictionary:pageDictionary,languages:Object.keys(languageList),curriculum:lessons};
     for(const lesson of lessons) {
@@ -222,6 +228,7 @@ for (const page of ['index', ...Object.keys(guides)]) {
     else doc.body.append(configScript,boot);
     append(doc.body,'script',{src:`${prefix}assets/site.js`,defer:''});
     if(page!=='index') append(doc.body,'script',{src:`${prefix}assets/practice.js`,defer:''});
+    append(doc.body,'script',{src:`${prefix}assets/motion.js`,defer:''});
     if(lang!=='uk') await fs.mkdir(path.join(out,lang),{recursive:true});
     // Keep the source CSS byte-for-byte (serialized style text is unchanged).
     const generatedCss=[...doc.querySelectorAll('style')].slice(0,originalCss.length).map(s=>s.textContent);
@@ -236,7 +243,7 @@ for(const lang of locales) {
   await write(`assets/search-${lang}.js`,`window.LessonSearchIndex=${json(searchIndexes[lang])};\n`);
   metrics.searchEntries+=searchIndexes[lang].length;
 }
-for(const file of ['enhancements.css','boot.js','site.js','practice.js']) await write(`assets/${file}`,await read(file));
+for(const file of ['enhancements.css','boot.js','site.js','practice.js','motion.css','motion.js']) await write(`assets/${file}`,await read(file));
 await fs.cp(path.join(root,'icon'),path.join(out,'icon'),{recursive:true});
 await write('googlec7793e5e023147f2.html',await read('googlec7793e5e023147f2.html'));
 await write('robots.txt',`User-agent: *\nAllow: /\n\n${indexable?`Sitemap: ${origin}/sitemap.xml\n`:''}`);
