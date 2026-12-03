@@ -32,6 +32,30 @@
 .level-controls label { display: block; margin-bottom: 8px; font-weight: 600; }
 .curriculum-lesson { min-width: 0; overflow-wrap: anywhere; }
 .curriculum-lesson h4 { margin-bottom: 8px; }
+.curriculum-lesson .lesson-subheading { font-size: 1em; margin: 1.33em 0 8px; }
 .curriculum-lesson li { margin: 8px 0; }
 .curriculum-lesson pre { overflow-x: auto; }
+.course-route { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
+.course-sequence { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(230px,100%),1fr)); gap: 18px; padding-left: 22px; }
+.course-sequence li { padding-inline: 5px 14px; }
+.course-sequence span, .course-sequence a { display: block; }
+.course-sequence a { margin-top: 5px; }
+.lesson-toc { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 16px 0; margin-bottom: 12px; border-block: 1px solid var(--border); font-size: 14px; }
+.lesson-toc a, .lesson-pagination a { text-decoration: underline; text-underline-offset: 3px; }
+.lesson-steps { padding-left: 24px; }
+.lesson-step { padding: 8px 0 12px 8px; line-height: 1.75; }
+.lesson-checks { padding-left: 0; list-style: none; }
+.lesson-checks label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; line-height: 1.65; }
+.lesson-checks input { flex: 0 0 auto; width: 17px; height: 17px; margin: 5px 0 0; accent-color: var(--accent); }
+.lesson-checks input:checked + span { color: var(--muted); }
+.lesson-disclosure { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; }
+.lesson-disclosure summary { cursor: pointer; font-weight: 600; }
+.lesson-disclosure p { line-height: 1.75; }
+.lesson-pagination { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 20px; padding: 20px; border-top: 1px solid var(--border); }
+.lesson-pagination a { flex: 1 1 220px; }
+.curriculum-lesson h4[id], .curriculum-lesson .lesson-subheading[id] { scroll-margin-top: 100px; }
+.curriculum-lesson > p { line-height: 1.75; }
+.practice-lesson-link { display: inline-block; margin-block: 10px; text-decoration: underline; }
+.practice-review { margin-block: 20px; }
+.lesson-disclosure summary:focus-visible, .lesson-checks input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 720px) { .language-picker { width: 100%; } .world-languages .language-menu { left: 0; right: auto; } }

@@ -71,6 +71,8 @@
         url.hash=location.hash;
         const query=new URLSearchParams(location.search).get('q');
         if(query)url.searchParams.set('q',query);else url.searchParams.delete('q');
+        const task=new URLSearchParams(location.search).get('task');
+        if(task)url.searchParams.set('task',task);else url.searchParams.delete('task');
       }
       // Keep relative file links usable when opening the built site from disk.
       const base=raw.split(/[?#]/)[0];link.setAttribute('href',base+url.search+url.hash);
@@ -81,6 +83,7 @@
     activeLevel=value;if(levelSelect)levelSelect.value=value;storage.setItem('lessons:level:v1',value);
     const url=new URL(location.href);
     if(value==='all')url.searchParams.delete('level');else url.searchParams.set('level',value);
+    url.searchParams.delete('task');
     if(!preserveHash && value!=='all') {
       let target;try{target=document.getElementById(decodeURIComponent(url.hash.slice(1)));}catch{}
       const targetLevel=target?.closest('[data-level]')?.dataset.level;
@@ -106,12 +109,14 @@
       if(location.protocol==='file:'&&next.pathname.endsWith('/'))next.pathname+='index.html';
       next.hash=location.hash;
       const q=new URLSearchParams(location.search).get('q');if(q)next.searchParams.set('q',q);
+      const task=new URLSearchParams(location.search).get('task');if(task&&config.kind!=='lesson')next.searchParams.set('task',task);
       if(activeLevel!=='all')next.searchParams.set('level',activeLevel);
       location.assign(next.href);
     } else if(config.languages.includes(target)) {
       const source=new URL(document.querySelector('link[rel="canonical"]').href);
       source.hash=location.hash;
       if(activeLevel!=='all')source.searchParams.set('level',activeLevel);
+      const task=new URLSearchParams(location.search).get('task');if(task&&config.kind!=='lesson')source.searchParams.set('task',task);
       const translation=new URL('https://translate.google.com/translate');
       translation.search=new URLSearchParams({sl:lang,tl:target,hl:lang,u:source.href});
       location.assign(translation.href);
@@ -151,17 +156,33 @@
   sections.forEach(button=>button.addEventListener('click',()=>{
     const progress=read(progressKey,{});const key=`${page}:${button.dataset.complete}`;
     progress[key]=progress[key]!==true;storage.setItem(progressKey,JSON.stringify(progress));
-    storage.setItem('lessons:last',JSON.stringify({page,hash:button.dataset.complete}));showProgress();
+    storage.setItem('lessons:last',JSON.stringify({page,hash:button.dataset.complete,...(config.lessonId?{lesson:config.lessonId}:{})}));showProgress();
   }));
   showProgress();
+  // Self-review records are explicit learner actions, never automatic grading.
+  const checksKey='lessons:checks:v1';
+  function bindChecks(root=document) {
+    const inputs=[...root.querySelectorAll('[data-review-check]')];
+    const status=root.querySelector('[data-check-status]');
+    const saved=read(checksKey,{});
+    const update=()=>{if(status)status.textContent=`${ui.completedChecks}: ${inputs.filter(input=>input.checked).length} / ${inputs.length}${storage.available?'':'. '+ui.storageUnavailable}`;};
+    for(const input of inputs) {
+      input.checked=saved[input.dataset.reviewCheck]===true;
+      if(input.dataset.checkBound)continue;
+      input.dataset.checkBound='true';
+      input.addEventListener('change',()=>{const values=read(checksKey,{});values[input.dataset.reviewCheck]=input.checked;storage.setItem(checksKey,JSON.stringify(values));update();});
+    }
+    update();
+  }
+  window.LessonChecks={bind:bindChecks};bindChecks();
   if(page!=='index') {
-    const remember=()=>storage.setItem('lessons:last',JSON.stringify({page,hash:location.hash.slice(1)}));
+    const remember=()=>storage.setItem('lessons:last',JSON.stringify({page,hash:location.hash.slice(1),...(config.lessonId?{lesson:config.lessonId}:{})}));
     remember();window.addEventListener('hashchange',remember);
   } else {
     const last=read('lessons:last',{});
     if(/^[a-z]+$/.test(last.page) && [...document.querySelectorAll('.language-card a')].some(link=>new URL(link.href).pathname.endsWith(`/${last.page}.html`))) {
       const resume=document.querySelector('#resume-learning');resume.hidden=false;
-      const link=document.createElement('a');link.href=localUrl(last.page,typeof last.hash==='string'?last.hash:'');link.textContent=ui.resume;resume.append(link);
+      const link=document.createElement('a');link.href=/^[a-z0-9-]+$/.test(last.lesson||'')?`lessons/${last.page}/${last.lesson}.html${last.hash?'#'+encodeURIComponent(last.hash):''}`:localUrl(last.page,typeof last.hash==='string'?last.hash:'');link.textContent=ui.resume;resume.append(link);
     }
   }
 

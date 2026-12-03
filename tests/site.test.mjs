@@ -79,7 +79,7 @@ test('all 100 static pages have indexable content, correct locale URLs and intac
     original.window.close();
   }
   const sitemap=new JSDOM(await read('sitemap.xml'),{contentType:'application/xml'});
-  assert.equal(sitemap.window.document.querySelectorAll('url').length,290);
+  assert.equal(sitemap.window.document.querySelectorAll('url').length,(20+Object.values(curriculum).flat().length)*locales.length);
   for(const loc of sitemap.window.document.querySelectorAll('loc'))assert.ok(urls.has(loc.textContent)||loc.textContent.includes('/lessons/'));
   sitemap.window.close();
 });
@@ -109,7 +109,7 @@ test('progress and per-task drafts persist across reload and language changes',a
   const restored=await runtime('python','ja',{seed});const next=restored.window.document;
   assert.equal(next.querySelector('[data-complete]').getAttribute('aria-pressed'),'true');
   assert.equal(next.querySelector('#practice-code').value,'print("draft two")');
-  next.querySelector('#practice-next').click();assert.equal(next.querySelector('#practice-code').value,'print("draft one")');
+  next.querySelector('#practice-task').value='0';next.querySelector('#practice-task').dispatchEvent(new restored.window.Event('change'));assert.equal(next.querySelector('#practice-code').value,'print("draft one")');
   next.querySelector('#practice-reset').click();assert.equal(next.querySelector('#practice-code').value,'');
   restored.window.close();
 });
@@ -219,7 +219,7 @@ test('homepage level selection filters global search and preserves direct topic 
   await new Promise(resolve=>setTimeout(resolve,20));
   assert.equal(doc.querySelector('#learning-level').value,'beginner');
   assert.ok(doc.querySelectorAll('#global-results a').length>1);
-  assert.ok([...doc.querySelectorAll('#global-results a')].every(link=>link.href.includes('level=beginner')));
+  assert.ok([...doc.querySelectorAll('#global-results a')].every(link=>link.href.includes('level=beginner')||link.href.includes('/foundations.html')));
   dom.window.close();
 });
 
@@ -236,4 +236,36 @@ test('dedicated lessons initialize in every locale with working navigation, prog
     assert.ok(doc.querySelector('main a[href*="#practice"]'));
     dom.window.close();
   }
+});
+
+test('lesson checks and continuation survive a locale change and marking completion',async()=>{
+  const lesson=curriculum.python.find(item=>item.level==='professional');
+  const first=await runtime('python','uk',{lesson:lesson.id});const win=first.window;const doc=win.document;
+  const check=doc.querySelector('[data-review-check]');check.checked=true;check.dispatchEvent(new win.Event('change'));
+  doc.querySelector('[data-complete]').click();
+  const seed=Object.fromEntries(Object.keys(win.localStorage).map(k=>[k,win.localStorage.getItem(k)]));
+  assert.equal(JSON.parse(seed['lessons:last']).lesson,lesson.id);first.window.close();
+  const restored=await runtime('python','en',{lesson:lesson.id,seed});
+  assert.equal(restored.window.document.querySelector('[data-review-check]').checked,true);
+  assert.match(restored.window.document.querySelector('[data-check-status]').textContent,/1 \/ 3/);restored.window.close();
+  const home=await runtime('index','en',{seed});assert.ok(home.window.document.querySelector('#resume-learning a').href.includes(`/lessons/python/${lesson.id}.html`));home.window.close();
+});
+
+test('direct task links, task selection and language navigation preserve the selected exercise',async()=>{
+  const first=await runtime('python','en',{suffix:'?level=beginner&task=foundations#practice'});const win=first.window;const doc=win.document;
+  assert.ok(doc.querySelector('#practice-title').textContent.includes(curriculum.python.find(item=>item.level==='beginner').text.title));
+  const foundationIndex=doc.querySelector('#practice-task').value;
+  assert.ok([...doc.querySelectorAll('.language-picker > a')].every(a=>new URL(a.href).searchParams.get('task')==='foundations'));
+  const globalLevel=doc.querySelector('#learning-level');globalLevel.value='all';globalLevel.dispatchEvent(new win.Event('change'));
+  assert.equal(new URL(win.location.href).searchParams.get('task'),'foundations');
+  assert.ok([...doc.querySelectorAll('.language-picker > a')].every(a=>new URL(a.href).searchParams.get('task')==='foundations'));
+  const editor=doc.querySelector('#practice-code');editor.value='foundation draft';editor.dispatchEvent(new win.Event('input'));
+  const selector=doc.querySelector('#practice-task');selector.value='0';selector.dispatchEvent(new win.Event('change'));
+  assert.equal(new URL(win.location.href).searchParams.get('task'),'legacy-0');
+  assert.ok([...doc.querySelectorAll('.language-picker > a')].every(a=>new URL(a.href).searchParams.get('task')==='legacy-0'));
+  doc.querySelector('#practice-check').click();assert.doesNotMatch(doc.querySelector('#practice-result').textContent,/100%/);
+  const seed=Object.fromEntries(Object.keys(win.localStorage).map(k=>[k,win.localStorage.getItem(k)]));const suffix=win.location.search;win.close();
+  const restored=await runtime('python','en',{seed,suffix});assert.equal(restored.window.document.querySelector('#practice-task').value,'0');
+  const picker=restored.window.document.querySelector('#practice-task');picker.value=foundationIndex;picker.dispatchEvent(new restored.window.Event('change'));
+  assert.equal(restored.window.document.querySelector('#practice-code').value,'foundation draft');restored.window.close();
 });

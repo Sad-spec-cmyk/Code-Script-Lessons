@@ -1,0 +1,56 @@
+/* Motion only: the site's existing palette, type, borders and layout remain unchanged. */
+@media (prefers-reduced-motion: no-preference) {
+  .language-card,
+  .learning-paths article {
+    transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  .learning-button,
+  .practice-button,
+  .copy-btn,
+  .language-picker > a,
+  .lesson-pagination a,
+  .lesson-disclosure > summary {
+    transition: transform 150ms ease, border-color 180ms ease, background-color 180ms ease;
+  }
+
+  .section-header > span {
+    transition: transform 180ms ease;
+  }
+
+  .learning-button:active,
+  .practice-button:active,
+  .copy-btn:active,
+  .lesson-pagination a:active {
+    transform: translateY(1px);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  /* Replace the old 10px card jump with a quiet 2px lift. */
+  .language-card:hover,
+  .learning-paths article:hover {
+    transform: translateY(-2px);
+  }
+}
+
+@media (hover: none) {
+  .language-card:hover { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .language-card:hover,
+  .learning-paths article:hover,
+  .learning-button:active,
+  .practice-button:active,
+  .copy-btn:active,
+  .lesson-pagination a:active {
+    transform: none !important;
+  }
+}

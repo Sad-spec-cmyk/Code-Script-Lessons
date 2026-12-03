@@ -1,4 +1,6 @@
 import {ukrainianLessons} from './curriculum-uk.mjs';
+import {localizeNotes} from './teaching.mjs';
+import {ukrainianFoundations} from './foundation-uk.mjs';
 export const levels=['beginner','intermediate','professional'];
 export const levelUi={
   uk:{level:'Рівень навчання',allLevels:'Усі рівні',beginner:'Початковий',intermediate:'Середній',professional:'Професійний',
@@ -53,7 +55,7 @@ export const levelUi={
     openLevel:'教材を開く',levelResults:'このレベルの教材数',levelPractice:'練習レベル',chooseGuide:'下からガイドを選んでください。移動後もレベルが維持されます。'}
 };
 
-export function localizedLessons(page,lang,curriculum,translations) {
+export function localizedLessons(page,lang,curriculum,translations,teachingTranslations={}) {
   return (curriculum[page] || []).map(lesson=>{
     const translate=value=>{
       if(Array.isArray(value))return value.map(translate);
@@ -64,6 +66,7 @@ export function localizedLessons(page,lang,curriculum,translations) {
     };
     const text=Object.fromEntries(Object.entries(lesson.text).map(([key,value])=>[key,translate(value)]));
     if(lang==='uk')Object.assign(text,ukrainianLessons[lesson.id]);
-    return {...lesson,text};
+    if(lang==='uk'&&lesson.level==='beginner')Object.assign(text,ukrainianFoundations[page]);
+    return {...lesson,text,notes:localizeNotes(page,lesson,lang,teachingTranslations)};
   });
 }

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.qa/
+github-upload/
+site-ready.zip
+
