@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "check:seo": "node tools/check-seo.mjs",
-    "test": "node --test tests/site.test.mjs tests/curriculum.test.mjs tests/motion.test.mjs tests/teaching.test.mjs tests/contracts.test.mjs tests/foundations.test.mjs",
+    "test": "node --test tests/site.test.mjs tests/curriculum.test.mjs tests/motion.test.mjs tests/teaching.test.mjs tests/contracts.test.mjs tests/foundations.test.mjs tests/images.test.mjs tests/runtime.test.mjs tests/performance.test.mjs",
     "preview": "node tools/serve.mjs"
   },
   "devDependencies": {
