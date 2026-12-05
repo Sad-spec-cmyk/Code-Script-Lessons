@@ -12,6 +12,9 @@ import {optimizeImages,applyImages} from './images.mjs';
 import {teachingUi} from './teaching.mjs';
 import {englishTeachingOverrides} from './teaching-en.mjs';
 import {foundationEnglishOverrides} from './foundation-teaching-en.mjs';
+import {buildRuntime,runtimeTranslationKeys} from './runtime.mjs';
+import {buildPractice,practiceTranslationKeys} from './practice-bundle.mjs';
+import {installInitialState} from './initial-state.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist');
@@ -31,6 +34,8 @@ for(const [lang,values] of Object.entries(curriculumOverrides))Object.assign(cur
 const patches = await read('translation-overrides.json').then(JSON.parse).catch(() => ({}));
 const legacy = (await read('i18n.js')).replace(/  addStyles\(\);[\s\S]*$/, '  window.__legacy = {dict, translateValue, translateIndexCards};\n})();');
 const practiceSource = await read('practice.js');
+const enhancementCss = await read('enhancements.css');
+const motionCss = await read('motion.css');
 const normalize = value => value.replace(/\s+/g, ' ').trim();
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const json = value => JSON.stringify(value).replace(/</g, '\\u003c');
@@ -59,6 +64,9 @@ function append(parent, tag, attrs = {}, content) {
 
 for (const page of ['index', ...Object.keys(guides)]) {
   const source = await read(`${page}.html`);
+  const pagePractice = buildPractice(page,practiceSource);
+  const practiceKeys = practiceTranslationKeys(page,practiceSource);
+  if(pagePractice)await write(`assets/practice-${page}.js`,pagePractice);
   for (const lang of locales) {
     const copy = {...ui[lang],...levelUi[lang],...teachingUi[lang]};
     const metadata=guideMetadata(page,lang,copy);
@@ -83,6 +91,7 @@ for (const page of ['index', ...Object.keys(guides)]) {
       script.textContent = `(()=>{const localStorage = {getItem(k){return k==='siteLanguage'?'uk':k==='siteLanguageChoiceVersion'?'2':window.LessonStorage.getItem(k)},setItem(k,v){if(!k.startsWith('siteLanguage'))window.LessonStorage.setItem(k,v)}};\n${runtimeSource}\n})()`;
       script.dataset.runtime='true';
     }
+    const runtimeSource=buildRuntime(page,[...doc.querySelectorAll('script[data-runtime]')].map(script=>script.textContent).join('\n'));
     dom.reconfigure({url:`${origin}/${page}.html?lang=${lang}`});
     window.I18N_AUTO_TRANSLATIONS = auto;
     window.eval(legacy);
@@ -93,14 +102,14 @@ for (const page of ['index', ...Object.keys(guides)]) {
       if (lang === 'uk' || !key) return value;
       const result = dictionary[key];
       if (result) {
-        pageDictionary[key] = result;
         return value.replace(value.trim(), result);
       }
       if (/[А-Яа-яІіЇїЄєҐґ]/.test(key)) missing[lang].add(key);
       return value;
     };
-    for (const [key, value] of Object.entries(dictionary)) {
-      if (source.includes(key) || source.includes(JSON.stringify(key).slice(1,-1)) || practiceSource.includes(key) || practiceSource.includes(JSON.stringify(key).slice(1,-1))) pageDictionary[key] = value;
+    for (const key of new Set([...runtimeTranslationKeys(page,runtimeSource),...practiceKeys])) {
+      if(dictionary[key])pageDictionary[key]=dictionary[key];
+      else if(lang!=='uk'&&/[А-Яа-яІіЇїЄєҐґ]/.test(key))missing[lang].add(key);
     }
     const walker = doc.createTreeWalker(doc.body, window.NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
@@ -116,7 +125,9 @@ for (const page of ['index', ...Object.keys(guides)]) {
     doc.documentElement.dataset.prerendered = 'true';
     doc.querySelectorAll('script[src="i18n-auto.js"],script[src="i18n.js"],script[src="practice.js"],.language-picker,.lang-switch').forEach(el => el.remove());
     doc.querySelectorAll('pre,code,textarea').forEach(el => {el.setAttribute('translate','no'); el.classList.add('notranslate');});
-    doc.querySelectorAll('img').forEach((el,i) => {el.decoding='async'; if(i>2) el.loading='lazy';});
+    // Explicit attributes are essential: JSDOM does not reflect every image
+    // property, so assigning .loading/.decoding silently lost these hints.
+    doc.querySelectorAll('img').forEach(el => {el.setAttribute('decoding','async');el.setAttribute('loading','lazy');});
     const supportTitle = doc.querySelector('#support-title');
     if (supportTitle?.tagName === 'H1') {
       const h2=doc.createElement('h2'); h2.id=supportTitle.id; h2.innerHTML=supportTitle.innerHTML;
@@ -186,6 +197,7 @@ for (const page of ['index', ...Object.keys(guides)]) {
       }
       const input=doc.querySelector('#searchInput'); if(input) input.setAttribute('aria-describedby','searchCount');
       doc.querySelector('#searchCount')?.setAttribute('role','status');
+      doc.querySelector('#lesson-progress').textContent=`${copy.completed}: 0 / ${doc.querySelectorAll('[data-complete]').length}`;
     }
 
     for(const link of doc.querySelectorAll('a[href]')) {
@@ -203,16 +215,20 @@ for (const page of ['index', ...Object.keys(guides)]) {
       doc.querySelector('.hero').prepend(breadcrumb);
     }
     const url=applySeo(doc,{origin,page,lang,...metadata,lessons,indexable});
-    append(doc.head,'link',{rel:'stylesheet',href:`${prefix}assets/enhancements.css`});
-    append(doc.head,'link',{rel:'stylesheet',href:`${prefix}assets/motion.css`});
+    // These small, shared rules affect the first screen. Inlining avoids two
+    // blocking round trips and prevents a later stylesheet from moving it.
+    append(doc.head,'style',{'data-enhancements':''},enhancementCss);
+    append(doc.head,'style',{'data-motion':''},motionCss);
     const localeUrls=Object.fromEntries(locales.map(locale=>[locale,relativeUrl(fileRoute(page,lang),fileRoute(page,locale))]));
-    const config={page,lang,prefix,origin,locales,localeUrls,ui:copy,dictionary:pageDictionary,languages:Object.keys(languageList),curriculum:lessons};
+    const practiceLessons=lessons.map(({id,level,code,text,notes})=>({id,level,code,text:{title:text.title,task:text.task,hint:text.hint,criteria:text.criteria},notes:{checks:notes.checks}}));
+    const config={page,lang,prefix,origin,locales,localeUrls,ui:copy,dictionary:pageDictionary,languages:Object.keys(languageList),curriculum:practiceLessons};
     for(const lesson of lessons) {
       const built=makeLessonPage(doc,{page,lang,origin,copy,lesson,lessons,config,indexable});
       await fs.mkdir(path.dirname(path.join(out,built.file)),{recursive:true});await write(built.file,built.html);
       allUrls.push({page,lang,lesson:lesson.id,url:built.url});metrics.pages++;metrics.lessonPages++;
     }
     summarizeModules(doc,{page,lang,lessons,copy});
+    installInitialState(doc);
     for(const link of doc.querySelectorAll('a[href]')) {
       const raw=link.getAttribute('href');
       if(!/^(https?:|mailto:|#)/.test(raw))link.setAttribute('href',raw.replace(/(^|\/)index\.html(?=[?#]|$)/,'$1')||'./');
@@ -220,14 +236,13 @@ for (const page of ['index', ...Object.keys(guides)]) {
     // Load guarded storage before the original inline event handlers.
     const configScript=doc.createElement('script'); configScript.textContent=`window.SiteConfig=${json(config)};`;
     const runtimes=[...doc.querySelectorAll('script[data-runtime]')];
-    const runtimeSource=runtimes.map(script=>script.textContent).join('\n');
-    await write(`assets/runtime-${page}.js`,runtimeSource);
+    if(runtimeSource)await write(`assets/runtime-${page}.js`,runtimeSource);
     const runtime=doc.createElement('script');runtime.src=`${prefix}assets/runtime-${page}.js`;runtime.defer=true;
     const boot=doc.createElement('script');boot.src=`${prefix}assets/boot.js`;boot.defer=true;
-    if(runtimes.length){runtimes[0].before(configScript,boot,runtime);runtimes.forEach(script=>script.remove());}
+    if(runtimes.length){runtimes[0].before(configScript,boot,...(runtimeSource?[runtime]:[]));runtimes.forEach(script=>script.remove());}
     else doc.body.append(configScript,boot);
     append(doc.body,'script',{src:`${prefix}assets/site.js`,defer:''});
-    if(page!=='index') append(doc.body,'script',{src:`${prefix}assets/practice.js`,defer:''});
+    if(page!=='index') append(doc.body,'script',{src:`${prefix}assets/practice-${page}.js`,defer:''});
     append(doc.body,'script',{src:`${prefix}assets/motion.js`,defer:''});
     if(lang!=='uk') await fs.mkdir(path.join(out,lang),{recursive:true});
     // Keep the source CSS byte-for-byte (serialized style text is unchanged).
@@ -243,7 +258,7 @@ for(const lang of locales) {
   await write(`assets/search-${lang}.js`,`window.LessonSearchIndex=${json(searchIndexes[lang])};\n`);
   metrics.searchEntries+=searchIndexes[lang].length;
 }
-for(const file of ['enhancements.css','boot.js','site.js','practice.js','motion.css','motion.js']) await write(`assets/${file}`,await read(file));
+for(const file of ['enhancements.css','boot.js','site.js','motion.css','motion.js']) await write(`assets/${file}`,await read(file));
 await fs.cp(path.join(root,'icon'),path.join(out,'icon'),{recursive:true});
 await write('googlec7793e5e023147f2.html',await read('googlec7793e5e023147f2.html'));
 await write('robots.txt',`User-agent: *\nAllow: /\n\n${indexable?`Sitemap: ${origin}/sitemap.xml\n`:''}`);

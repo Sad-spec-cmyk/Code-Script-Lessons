@@ -1,5 +1,12 @@
 /* Additions use the existing site's tokens; original styles are preserved. */
 [hidden] { display: none !important; }
+html[data-learning-level="beginner"] main [data-level]:not([data-level="beginner"]),
+html[data-learning-level="intermediate"] main [data-level]:not([data-level="intermediate"]),
+html[data-learning-level="professional"] main [data-level]:not([data-level="professional"]) { display: none !important; }
+.language-visual img { display: block; max-width: 100%; height: auto; }
+#lesson-progress, [data-check-status] { min-height: 1.6em; }
+#resume-learning { min-height: 1.6em; }
+#resume-learning[hidden] { display: block !important; visibility: hidden; }
 .learning-tools { width: min(100%, var(--max-width, 1180px)); margin: 0 auto; padding: 0 18px 28px; }
 .learning-panel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); padding: clamp(16px, 3vw, 26px); }
 .learning-panel h2 { margin: 0 0 10px; font-size: 24px; line-height: 1.25; }

@@ -13,28 +13,6 @@
   const read=(key,fallback)=>{try{const value=JSON.parse(storage.getItem(key));return value && typeof value==='object' && !Array.isArray(value)?value:fallback;}catch{return fallback;}};
   const localUrl=(slug,hash='',level=activeLevel)=>`${slug}.html${level==='all'?'':`?level=${level}`}${hash?'#'+encodeURIComponent(hash):''}`;
 
-  function translateTree(root) {
-    if(root.nodeType===Node.TEXT_NODE) {
-      if(root.parentElement?.closest('script,style,code,pre,textarea,[translate="no"]')) return;
-      const next=translate(root.nodeValue);if(next!==root.nodeValue) root.nodeValue=next;
-      return;
-    }
-    if(root.nodeType!==Node.ELEMENT_NODE || root.closest('script,style,code,pre,textarea,[translate="no"]')) return;
-    const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
-    while(walker.nextNode()) translateTree(walker.currentNode);
-    for(const el of [root,...root.querySelectorAll('[placeholder],[aria-label],[title]')]) {
-      for(const attr of ['placeholder','aria-label','title']) {
-        const old=el.getAttribute(attr);if(old){const value=translate(old);if(old!==value) el.setAttribute(attr,value);}
-      }
-    }
-  }
-  translateTree(document.body);
-  new MutationObserver(mutations=>{
-    for(const mutation of mutations) {
-      if(mutation.type==='characterData') translateTree(mutation.target);
-      else for(const node of mutation.addedNodes) translateTree(node);
-    }
-  }).observe(document.body,{childList:true,subtree:true,characterData:true});
   document.documentElement.lang=lang;
   document.querySelectorAll('pre,code,textarea').forEach(el=>{el.setAttribute('translate','no');el.classList.add('notranslate');});
   document.querySelectorAll('main article').forEach((article,i)=>{if(!article.id)article.id=`topic-${i+1}`;});
@@ -43,19 +21,24 @@
     if(!/^(https?:|mailto:|#)/.test(href)) link.setAttribute('href',href.replace(/\?lang=[^#]*/,''));
     if(location.protocol==='file:' && /\/$/.test(href))link.setAttribute('href',href+'index.html');
   });
-  if(config.kind==='lesson') {
+  {
     document.querySelectorAll('.section-header').forEach(button=>button.addEventListener('click',()=>{
       const collapsed=button.closest('.section').classList.toggle('is-collapsed');button.setAttribute('aria-expanded',String(!collapsed));
     }));
     document.querySelector('.menu-toggle')?.addEventListener('click',event=>{
       const open=document.querySelector('#topNav').classList.toggle('is-open');event.currentTarget.setAttribute('aria-expanded',String(open));
     });
+    document.querySelectorAll('#topNav a').forEach(link=>link.addEventListener('click',()=>{
+      document.querySelector('#topNav').classList.remove('is-open');
+      document.querySelector('.menu-toggle')?.setAttribute('aria-expanded','false');
+    }));
   }
 
   const validLevels=['all','beginner','intermediate','professional'];
   const requestedLevel=new URLSearchParams(location.search).get('level');
   const savedLevel=storage.getItem('lessons:level:v1');
-  let activeLevel=config.lessonLevel||(validLevels.includes(requestedLevel)?requestedLevel:validLevels.includes(savedLevel)?savedLevel:'all');
+  const initialLevel=document.documentElement.dataset.learningLevel;
+  let activeLevel=config.lessonLevel||(validLevels.includes(initialLevel)?initialLevel:validLevels.includes(requestedLevel)?requestedLevel:validLevels.includes(savedLevel)?savedLevel:'all');
   if(validLevels.includes(requestedLevel))storage.setItem('lessons:level:v1',activeLevel);
   const levelSelect=document.querySelector('#learning-level');
   function syncLevelLinks() {
@@ -81,6 +64,7 @@
   function setLevel(value,{preserveHash=false}={}) {
     if(!validLevels.includes(value))return;
     activeLevel=value;if(levelSelect)levelSelect.value=value;storage.setItem('lessons:level:v1',value);
+    document.documentElement.dataset.learningLevel=value;
     const url=new URL(location.href);
     if(value==='all')url.searchParams.delete('level');else url.searchParams.set('level',value);
     url.searchParams.delete('task');

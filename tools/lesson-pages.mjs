@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {guides,locales} from './ui.mjs';
 import {applySeo,fileRoute,route,relativeUrl,seoUi} from './seo.mjs';
+import {installInitialState} from './initial-state.mjs';
 
 function append(parent,tag,attrs={},text) {
   const el=parent.ownerDocument.createElement(tag);
@@ -9,6 +10,7 @@ function append(parent,tag,attrs={},text) {
 }
 export function makeLessonPage(source,{page,lang,origin,copy,lesson,lessons,config,indexable}) {
   const doc=source.cloneNode(true);
+  doc.documentElement.dataset.lessonLevel=lesson.level;
   const from=fileRoute(page,lang,lesson.id);
   const prefix='../'.repeat(path.posix.dirname(from).split('/').length);
   const guide=relativeUrl(from,fileRoute(page,lang));
@@ -65,6 +67,7 @@ export function makeLessonPage(source,{page,lang,origin,copy,lesson,lessons,conf
   const description=lesson.text.task;
   const url=applySeo(doc,{origin,page,lang,title,description,lesson,indexable});
   const nextConfig={...config,kind:'lesson',lessonId:lesson.id,lessonLevel:lesson.level,prefix,localeUrls,dictionary:{},curriculum:[]};
+  installInitialState(doc);
   append(doc.body,'script',{},`window.SiteConfig=${JSON.stringify(nextConfig).replace(/</g,'\\u003c')};`);
   append(doc.body,'script',{src:prefix+'assets/boot.js',defer:''});
   append(doc.body,'script',{src:prefix+'assets/site.js',defer:''});

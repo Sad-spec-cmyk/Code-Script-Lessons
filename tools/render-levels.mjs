@@ -76,7 +76,7 @@ export function renderLevels(doc,page,copy,lessons) {
       const label=el(el(checks,'li'),'label');
       el(label,'input',{type:'checkbox','data-review-check':`${page}:${id}:${index}`});el(label,'span',{},check);
     }
-    el(article,'p',{class:'learning-status','data-check-status':'',role:'status','aria-live':'polite'});
+    el(article,'p',{class:'learning-status','data-check-status':'',role:'status','aria-live':'polite'},`${copy.completedChecks}: 0 / ${lesson.notes.checks.length}`);
     el(article,'h4',{id:anchor('question')},copy.question);el(article,'p',{},lesson.notes.question);
     const answer=el(article,'details',{class:'lesson-disclosure'});el(answer,'summary',{},copy.answer);el(answer,'p',{},lesson.notes.answer);
     el(article,'h4',{},copy.pitfall);el(article,'p',{},text.pitfall);
